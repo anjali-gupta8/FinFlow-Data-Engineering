@@ -1,140 +1,270 @@
-# FinFlow | Credit Card Transaction Data Engineering Pipeline
 
-An independent portfolio project using synthetic credit-card authorization records. It is inspired by the skills required in financial-services data engineering roles, not affiliated with American Express. No real card numbers, customer names, or payment credentials are used.
+# FinFlow — Financial Transaction Data Engineering Pipeline
 
-## Architecture
+FinFlow is an end-to-end batch data engineering pipeline designed to process, validate, transform and analyze synthetic credit card transaction data. It demonstrates ETL workflows, data warehousing, data quality management and SQL-based financial analytics.
+
+## Features
+
+- Batch ingestion of financial transaction datasets
+- Data cleaning and transformation using Python and Pandas
+- Schema validation and invalid transaction detection
+- Duplicate detection and prevention
+- Incremental data loading and idempotent processing
+- Relational data warehouse using a star schema
+- Batch-level data reconciliation and audit logging
+- SQL-based financial analytics
+- Automated testing using Pytest
+- HTML analytics dashboard
+
+## Tech Stack
+
+| Technology | Purpose |
+|---|---|
+| Python | Pipeline development |
+| Pandas | Data processing and transformation |
+| SQL | Data querying and analytics |
+| SQLite | Local relational data warehouse |
+| SQLAlchemy | Database connectivity |
+| Pytest | Automated testing |
+| HTML & CSS | Analytics dashboard |
+| GitHub Actions | Continuous integration configuration |
+
+Optional PostgreSQL and Apache Airflow configurations are also included.
+
+## System Architecture
 
 ```mermaid
 flowchart TD
-  A[Raw CSV batches] --> B[Python and Pandas extraction]
-  B --> C[Validation and normalization]
-  C --> D[Deduplication and reconciliation]
-  D --> E[(Rejected records and audit)]
-  D --> F[(Relational star schema)]
-  F --> G[SQL analytics]
-  G --> H[CSV and HTML dashboard]
+    A[Raw Transaction CSV Files] --> B[Data Extraction]
+    B --> C[Data Validation and Transformation]
+    C --> D[Duplicate Detection]
+    D --> E[Data Warehouse]
+    C --> F[Rejected Records]
+    D --> G[Pipeline Audit]
+    E --> H[SQL Analytics]
+    H --> I[Analytics Dashboard]
 ```
 
-The local implementation uses SQLite via SQLAlchemy so it works without a server. The same SQL is intended to run with PostgreSQL; Docker Compose and an optional driver are included. An optional Airflow DAG schedules ingestion and report export daily at 02:00 UTC. PostgreSQL and Airflow integration were not executed in the supplied test environment.
+## Data Warehouse Design
 
-## Quick start (Python 3.11 recommended)
+The warehouse follows a star schema with a central transaction fact table connected to customer, merchant and date dimensions.
 
-From the extracted `finflow` folder:
+```mermaid
+erDiagram
+    DIM_CUSTOMER ||--o{ FACT_TRANSACTION : contains
+    DIM_MERCHANT ||--o{ FACT_TRANSACTION : processes
+    DIM_DATE ||--o{ FACT_TRANSACTION : occurs_on
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate  # macOS/Linux; Windows: .venv\Scripts\activate
-python -m pip install -r requirements.txt
-python -m finflow.generate --rows 10000
-python -m finflow.pipeline
-python -m finflow.report
-python -m pytest -q
+    DIM_CUSTOMER {
+        string customer_id PK
+    }
+
+    DIM_MERCHANT {
+        string merchant_id PK
+        string merchant_category
+    }
+
+    DIM_DATE {
+        string date_key PK
+        int year
+        int month
+        int day
+    }
+
+    FACT_TRANSACTION {
+        string transaction_id PK
+        string customer_id FK
+        string merchant_id FK
+        string date_key FK
+        int amount_minor
+        string currency
+        string status
+        string event_time
+    }
 ```
 
-Open `output/dashboard.html` in a browser (macOS: `open output/dashboard.html`). Run `python -m finflow.pipeline` again to demonstrate that committed files are skipped. Raw CSV files, the local DB and generated output are ignored by Git. To reset the local demo, delete `data/finflow.db` before rerunning. The generator overwrites its two example CSV files; it is not intended to emulate a live source. Change `--seed` only with a fresh database because transaction IDs are deterministic.
+Additional tables maintain pipeline audit records and rejected transactions.
 
-## Warehouse model
+## ETL Workflow
 
-- `fact_transaction`: one accepted authorization per transaction ID, with amount in integer paise, UTC event time, status and foreign keys.
-- `dim_customer`: synthetic customer ID.
-- `dim_merchant`: synthetic merchant ID and fixed merchant category.
-- `dim_date`: UTC calendar date.
-- `pipeline_audit`: one entry per successfully committed file SHA-256; stores record counts.
-- `rejected_transaction`: quarantined raw rows with validation reasons and source record ordinal (header counted as 1).
+### 1. Extraction
 
-Facts include both approved and declined authorizations. Approved value is not settlement revenue or actual cash movement. Currency support is deliberately limited to INR. No refunds, FX conversion or real settlement logic is included.
+Transaction records are ingested from multiple synthetic CSV batches using Pandas.
 
-## Pipeline behavior
+### 2. Transformation
 
-1. Generate two deterministic input files, including intentionally bad records and duplicates.
-2. Read all fields as strings in Pandas to preserve IDs and exact decimal input.
-3. Validate IDs, timestamps with time zones, currency, status and positive amounts; normalize timestamps to UTC and amounts to integer paise.
-4. Detect identical transactions by transaction ID and canonical payload hash. Reject changed payloads with the same ID rather than silently overwrite them. Reject merchant-category conflicts.
-5. Load dimension rows, fact rows, audit and quarantine in a single database transaction. A failed file does not create a completed batch audit.
-6. Run SQL reports, including joins, CTEs, DENSE_RANK, and grouped aggregations. Export four CSV files and an HTML dashboard.
+The pipeline performs:
 
-Reconciliation invariant: `raw_rows = inserted_rows + duplicate_rows + rejected_rows`.
+- Transaction schema validation
+- Timestamp normalization to UTC
+- Amount and currency validation
+- Transaction status validation
+- Duplicate detection using transaction IDs and payload hashes
+- Conversion of monetary amounts into integer paise
 
-### Verified demo
+### 3. Loading
 
-| Metric | Result |
-|---|---:|
-| Raw records | 10,011 |
-| Unique valid facts inserted | 10,000 |
-| Duplicate records | 7 |
-| Rejected records | 4 |
-| Reconciliation difference | 0 |
-| Committed batches skipped on rerun | 2 |
-| Automated tests | 4 passed |
+Valid records are loaded into the relational data warehouse. Invalid records are stored separately with their rejection reasons.
 
-These results are from a local SQLite run. They are not a production throughput benchmark. The generated dataset and HTML output can be recreated using the quick start.
+Database transactions ensure that warehouse and audit updates are committed atomically.
 
-## Optional PostgreSQL
+### 4. Analytics
 
-Requires Docker with Compose and a free local port 5432. Start the database, install the PostgreSQL driver, and choose the database URL:
+SQL queries generate business insights, including:
 
-```bash
-docker compose up -d --wait
-pip install -r requirements-postgres.txt
-export FINFLOW_DB_URL='postgresql+psycopg://finflow:finflow_local_only@localhost:5432/finflow'
-python -m finflow.pipeline
-python -m finflow.report
-```
+- Daily transaction volume
+- Approved and declined transactions
+- Transaction decline rates
+- Merchant-category spending
+- Top customers by approved transaction value
+- Batch reconciliation metrics
 
-The password is for this local demo only. Never use it in a deployed environment. Use a secrets manager or environment-injected credentials in production. This path is provided but not integration-tested here; verify it before claiming PostgreSQL on a resume.
-
-## Optional Airflow orchestration
-
-`dags/finflow_daily.py` is an example targeting Airflow 2.10. In a compatible Airflow environment, install project dependencies, mount the repository on workers and scheduler (shared paths), set `FINFLOW_HOME` to its absolute path, set `FINFLOW_DB_URL` to a shared PostgreSQL database, and copy/symlink the DAG into the configured DAG directory. Generate raw input first. Trigger the DAG and inspect both tasks and logs. It uses two retries and `max_active_runs=1`. The DAG is not integration-tested here. SQLite is suitable for a local single-process demo only; use PostgreSQL for a multi-worker deployment.
-
-## Future GCP extension (not implemented)
-
-- Store incoming synthetic CSV files in a Google Cloud Storage bucket.
-- Load staging tables in BigQuery and use SQL MERGE for idempotent warehouse updates.
-- Partition facts by UTC transaction date and cluster by customer/merchant ID.
-- Use a managed Airflow environment or Cloud Scheduler and a suitable execution service to trigger ingestion.
-- Set budgets, least-privilege service accounts and retention policies before deployment.
-
-Do not list GCP, BigQuery, PySpark or a live Airflow deployment as completed work until you actually implement and verify them.
-
-## Repository layout
+## Project Structure
 
 ```text
 finflow/
-  finflow/                 Python package
-    generate.py            synthetic data generator
-    pipeline.py            extraction, transformation, load
-    report.py              SQL export and dashboard
-  sql/                     star schema and four analytics queries
-  dags/                    optional Airflow DAG
-  tests/                   automated tests
-  .github/workflows/       GitHub Actions configuration
-  compose.yaml             optional local PostgreSQL
-  requirements.txt
-  requirements-postgres.txt
-  README.md
+├── finflow/
+│   ├── __init__.py
+│   ├── generate.py
+│   ├── pipeline.py
+│   └── report.py
+├── sql/
+│   ├── schema.sql
+│   ├── daily_metrics.sql
+│   ├── category_metrics.sql
+│   ├── top_customers.sql
+│   └── reconciliation.sql
+├── dags/
+│   └── finflow_daily.py
+├── tests/
+│   └── test_pipeline.py
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── compose.yaml
+├── requirements.txt
+├── requirements-postgres.txt
+├── .gitignore
+└── README.md
 ```
 
-## Engineering trade-offs
+## Getting Started
 
-This is a single-writer educational batch pipeline. It reads a full CSV and the existing transaction-ID/hash lookup into memory, which is reasonable for the example but not for unlimited data volumes. For larger systems, use chunked/staged loads, database joins for deduplication, partitions, transactional merge, and appropriate concurrency control. Batch hash equality identifies exact file replays; row hashes protect against repackaged duplicates. The project assumes append-only immutable transactions and fixed merchant categories. A production system would define corrections, late updates and slowly changing dimensions explicitly. Raw rejected payloads are synthetic here; production quarantine would need encryption, redaction, retention and restricted access. A malformed entire file fails the batch rather than being quarantined row by row. Dashboard values represent synthetic authorization data only.
+### Prerequisites
 
-## Interview preparation
+- Python 3.11 or later
+- Git
+- pip
 
-- ETL vs ELT: this project transforms before writing the warehouse. BigQuery staging and SQL MERGE could implement ELT instead.
-- Why star schema? Facts store events; dimensions provide descriptive keys for joins and analytics.
-- Why integer paise? Avoid floating-point rounding when storing money.
-- Why two layers of deduplication? A file hash skips exact replay; the ID and row hash catch repeated transactions across different files.
-- What if the pipeline fails? An atomic transaction rolls back the fact, dimension, audit and reject writes; retry the same file.
-- How do you verify correctness? Reconcile incoming counts, test invalid input and check reports against fact counts.
-- How would you scale? Stage incoming chunks, use database-side merge, partition by date, introduce monitoring and avoid loading all existing IDs into Python memory.
+### 1. Clone the repository
 
-## Suggested resume bullets (after running and understanding the code yourself)
+```bash
+git clone https://github.com/anjali-gupta8/FinFlow-Data-Engineering.git
+cd FinFlow-Data-Engineering
+```
 
-**FinFlow — Credit Card Transaction Data Engineering Pipeline | Python, Pandas, SQL, SQLAlchemy, Pytest**
+### 2. Create a virtual environment
 
-- Developed a batch ETL pipeline to process 10,011 synthetic credit-card transaction records, implementing schema validation, incremental loading and duplicate detection.
-- Designed a relational star schema and wrote SQL joins, CTEs and window functions to analyze spending, merchant categories and transaction decline rates.
-- Implemented batch-level reconciliation, rejected-record quarantine, idempotent reruns and automated tests for data quality and pipeline reliability.
+```bash
+python -m venv .venv
+```
 
-Only add optional tools to the technology list after testing them yourself. This is a personal project, not professional work performed for American Express.
+Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+macOS/Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Generate synthetic transaction data
+
+```bash
+python -m finflow.generate --rows 10000
+```
+
+### 5. Execute the ETL pipeline
+
+```bash
+python -m finflow.pipeline
+```
+
+### 6. Generate analytics reports
+
+```bash
+python -m finflow.report
+```
+
+Open `output/dashboard.html` in a web browser to view the analytics dashboard.
+
+### 7. Run automated tests
+
+```bash
+python -m pytest -q
+```
+
+## Pipeline Execution Results
+
+The pipeline was evaluated using a reproducible synthetic transaction dataset.
+
+| Metric | Result |
+|---|---:|
+| Raw transaction records | 10,011 |
+| Valid transactions loaded | 10,000 |
+| Duplicate records detected | 7 |
+| Invalid records rejected | 4 |
+| Reconciliation difference | 0 |
+| Automated tests passed | 4/4 |
+
+Previously committed batches are skipped on subsequent executions, preventing duplicate data ingestion.
+
+## Data Quality and Reliability
+
+The pipeline implements multiple mechanisms to maintain data integrity:
+
+- Schema and field-level validation
+- Primary and foreign key constraints
+- File-level and record-level deduplication
+- Rejected-record quarantine
+- Atomic database transactions
+- Batch audit logging
+- Automated reconciliation checks
+
+The reconciliation rule ensures:
+
+```text
+Raw Records = Inserted Records + Duplicate Records + Rejected Records
+```
+
+## Design Decisions and Limitations
+
+- Monetary amounts are stored as integer paise to avoid floating-point precision errors.
+- The star schema separates transaction events from descriptive dimensions.
+- File and payload hashes support reliable, repeatable batch processing.
+- SQLite provides a lightweight local execution environment.
+- The current pipeline uses in-memory processing and a single-writer architecture.
+- PostgreSQL and Apache Airflow configurations are included as optional integrations and have not yet been integration-tested.
+
+## Future Enhancements
+
+- Apache Airflow integration and workflow monitoring
+- PostgreSQL integration testing
+- Google Cloud Storage and BigQuery integration
+- Large-scale processing using Apache Spark
+- Real-time data ingestion using Apache Kafka
+- Interactive business intelligence dashboards
+- Enhanced data quality monitoring and alerting
+
+## Dataset
+
+All transaction records are synthetically generated for demonstration and educational purposes. No real customer information, credit card numbers or confidential financial data is used.
