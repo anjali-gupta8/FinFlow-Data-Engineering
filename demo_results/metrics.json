@@ -1,0 +1,80 @@
+{
+  "selected_model": "Logistic Regression",
+  "selection_metric": "validation average precision",
+  "threshold_policy": "maximize validation F1",
+  "synthetic_data": true,
+  "seed": 42,
+  "splits": {
+    "train": {
+      "rows": 18000,
+      "fraud_count": 771,
+      "fraud_rate": 0.042833333333333334,
+      "start": "2026-01-01T00:00:06+00:00",
+      "end": "2026-02-23T20:41:49+00:00"
+    },
+    "validation": {
+      "rows": 6000,
+      "fraud_count": 254,
+      "fraud_rate": 0.042333333333333334,
+      "start": "2026-02-23T20:44:31+00:00",
+      "end": "2026-03-13T15:14:51+00:00"
+    },
+    "test": {
+      "rows": 6000,
+      "fraud_count": 220,
+      "fraud_rate": 0.03666666666666667,
+      "start": "2026-03-13T15:16:01+00:00",
+      "end": "2026-03-31T23:54:21+00:00"
+    }
+  },
+  "validation_models": {
+    "Logistic Regression": {
+      "precision": 0.2905982905982906,
+      "recall": 0.4015748031496063,
+      "f1": 0.3371900826446281,
+      "roc_auc": 0.8279131528677257,
+      "average_precision": 0.2873467832696135,
+      "threshold": 0.7786794488619639,
+      "tn": 5497,
+      "fp": 249,
+      "fn": 152,
+      "tp": 102
+    },
+    "Random Forest": {
+      "precision": 0.27411167512690354,
+      "recall": 0.4251968503937008,
+      "f1": 0.3333333333333333,
+      "roc_auc": 0.8136999103792848,
+      "average_precision": 0.27193147420925995,
+      "threshold": 0.5069781984662394,
+      "tn": 5460,
+      "fp": 286,
+      "fn": 146,
+      "tp": 108
+    }
+  },
+  "holdout": {
+    "precision": 0.2219730941704036,
+    "recall": 0.45,
+    "f1": 0.2972972972972973,
+    "roc_auc": 0.8318472790185594,
+    "average_precision": 0.2975521161965163,
+    "threshold": 0.7786794488619639,
+    "tn": 5433,
+    "fp": 347,
+    "fn": 121,
+    "tp": 99
+  },
+  "holdout_baseline": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "roc_auc": 0.5,
+    "average_precision": 0.03666666666666667,
+    "threshold": 0.5,
+    "tn": 5780,
+    "fp": 0,
+    "fn": 220,
+    "tp": 0
+  }
+}

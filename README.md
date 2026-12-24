@@ -1,270 +1,196 @@
+# FinFlow — Financial Transaction Engineering & Fraud Analytics
 
-# FinFlow — Financial Transaction Data Engineering Pipeline
+A local, reproducible financial-data portfolio project combining a batch ETL pipeline and a supervised fraud-classification experiment. The data and labels are entirely synthetic; no real card numbers, customer names, payment credentials or production financial data are used.
 
-FinFlow is an end-to-end batch data engineering pipeline designed to process, validate, transform and analyze synthetic credit card transaction data. It demonstrates ETL workflows, data warehousing, data quality management and SQL-based financial analytics.
-
-## Features
-
-- Batch ingestion of financial transaction datasets
-- Data cleaning and transformation using Python and Pandas
-- Schema validation and invalid transaction detection
-- Duplicate detection and prevention
-- Incremental data loading and idempotent processing
-- Relational data warehouse using a star schema
-- Batch-level data reconciliation and audit logging
-- SQL-based financial analytics
-- Automated testing using Pytest
-- HTML analytics dashboard
-
-## Tech Stack
-
-| Technology | Purpose |
-|---|---|
-| Python | Pipeline development |
-| Pandas | Data processing and transformation |
-| SQL | Data querying and analytics |
-| SQLite | Local relational data warehouse |
-| SQLAlchemy | Database connectivity |
-| Pytest | Automated testing |
-| HTML & CSS | Analytics dashboard |
-| GitHub Actions | Continuous integration configuration |
-
-Optional PostgreSQL and Apache Airflow configurations are also included.
-
-## System Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    A[Raw Transaction CSV Files] --> B[Data Extraction]
-    B --> C[Data Validation and Transformation]
-    C --> D[Duplicate Detection]
-    D --> E[Data Warehouse]
-    C --> F[Rejected Records]
-    D --> G[Pipeline Audit]
-    E --> H[SQL Analytics]
-    H --> I[Analytics Dashboard]
+    A[Raw transaction CSVs] --> B[ETL: validation and normalization]
+    B --> C[Deduplication]
+    C --> D[(Star-schema warehouse)]
+    B --> E[Quarantine and audit]
+    C --> E
+    D --> F[SQL business analytics]
+    F --> G[Transaction dashboard]
+    D --> H[Point-in-time feature engineering]
+    I[Synthetic outcome labels] --> J[Chronological labeled dataset]
+    H --> J
+    J --> K[Train logistic regression and random forest]
+    K --> L[Validation: choose model and threshold]
+    L --> M[Untouched chronological test set]
+    M --> N[Fraud evaluation dashboard]
 ```
 
-## Data Warehouse Design
+## Technology
 
-The warehouse follows a star schema with a central transaction fact table connected to customer, merchant and date dimensions.
+Python, Pandas, SQL, SQLAlchemy, SQLite, NumPy, scikit-learn, Matplotlib, Joblib, Pytest and GitHub Actions configuration. Optional PostgreSQL and Airflow configurations are included for the original ETL pipeline but are not integration-tested.
 
-```mermaid
-erDiagram
-    DIM_CUSTOMER ||--o{ FACT_TRANSACTION : contains
-    DIM_MERCHANT ||--o{ FACT_TRANSACTION : processes
-    DIM_DATE ||--o{ FACT_TRANSACTION : occurs_on
+## Quick start
 
-    DIM_CUSTOMER {
-        string customer_id PK
-    }
+This repository contains **two independent demos**: original data engineering and extended fraud analytics. Both can run locally without a database server.
 
-    DIM_MERCHANT {
-        string merchant_id PK
-        string merchant_category
-    }
+### Windows PowerShell (Python 3.11 or 3.12 recommended)
 
-    DIM_DATE {
-        string date_key PK
-        int year
-        int month
-        int day
-    }
+Open the repository root containing `requirements.txt` and `requirements-ml.txt`.
 
-    FACT_TRANSACTION {
-        string transaction_id PK
-        string customer_id FK
-        string merchant_id FK
-        string date_key FK
-        int amount_minor
-        string currency
-        string status
-        string event_time
-    }
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-ml.txt
 ```
 
-Additional tables maintain pipeline audit records and rejected transactions.
+If Python is registered as `py`, use `py -m venv .venv`. If PowerShell blocks activation, you can run commands explicitly using `.\.venv\Scripts\python.exe` without changing execution policy.
 
-## ETL Workflow
+On macOS/Linux use `python3 -m venv .venv` and `source .venv/bin/activate`.
 
-### 1. Extraction
+### Fraud analytics extension (single command)
 
-Transaction records are ingested from multiple synthetic CSV batches using Pandas.
+```powershell
+python -m finflow.fraud_demo --rows 30000
+start output\fraud\fraud_dashboard.html
+```
 
-### 2. Transformation
+The fraud demo creates its own SQLite warehouse under `data/fraud/rows_30000_seed_42/`. It does **not** modify the original `data/finflow.db`. A different seed or row count gets a separate source/database folder. Reusing an identical run safely skips committed ETL files; the model and reports are recomputed. To generate a different output directory, pass `--output output/fraud_experiment`. On macOS/Linux open `output/fraud/fraud_dashboard.html` in a browser.
 
-The pipeline performs:
+A pre-generated example with its CSV/JSON links is included at [demo_results/fraud_dashboard.html](demo_results/fraud_dashboard.html) (download/open locally; GitHub does not execute HTML previews).
 
-- Transaction schema validation
-- Timestamp normalization to UTC
-- Amount and currency validation
-- Transaction status validation
-- Duplicate detection using transaction IDs and payload hashes
-- Conversion of monetary amounts into integer paise
+### Original data engineering demo (unchanged)
 
-### 3. Loading
+```powershell
+python -m finflow.generate --rows 10000
+python -m finflow.pipeline
+python -m finflow.report
+start output\dashboard.html
+```
 
-Valid records are loaded into the relational data warehouse. Invalid records are stored separately with their rejection reasons.
+Running `python -m finflow.pipeline` again skips previously committed batches. Do not change this generator's seed on an existing demo database: deterministic transaction IDs may conflict. Use a fresh local database for a new original dataset.
 
-Database transactions ensure that warehouse and audit updates are committed atomically.
+### Tests
 
-### 4. Analytics
+```powershell
+python -m pytest -q
+```
 
-SQL queries generate business insights, including:
+With ML dependencies installed, the eight tests cover ETL reconciliation, replays, schema failure, monetary consistency, reports, deterministic fraud generation, timestamp-safe features, time splits, model selection, end-to-end scoring, and stored model predictions.
 
-- Daily transaction volume
-- Approved and declined transactions
-- Transaction decline rates
-- Merchant-category spending
-- Top customers by approved transaction value
-- Batch reconciliation metrics
+## Data engineering implementation
 
-## Project Structure
+- Extract CSVs using Pandas; validate IDs, timestamps, amounts, currency and status.
+- Normalize timestamps to UTC and store monetary amounts as integer paise.
+- Hash files and normalized records to detect replays and conflicting duplicates.
+- Load facts, dimensions, audit records and quarantine atomically.
+- Reconcile raw records = inserted + duplicate + rejected records.
+- Query daily trends, customer spending, merchant-category spending and batch audit results with SQL joins, CTEs, window functions and aggregations.
+
+The star schema has `fact_transaction` linked to `dim_customer`, `dim_merchant` and `dim_date`. `pipeline_audit` and `rejected_transaction` record data quality outcomes. Facts represent authorizations, not settlements/revenue.
+
+## Fraud analytics implementation
+
+### 1. Synthetic data and labels
+
+The dedicated generator creates transaction patterns and simulated binary outcomes. Outcomes are imbalanced and behavior intentionally overlaps across classes; the data is not representative of real fraud. Outcomes are stored in a separate CSV keyed by transaction ID. Ten duplicate rows and two malformed rows demonstrate ETL protections, leaving exactly 30,000 valid facts in the default experiment.
+
+### 2. Feature engineering
+
+The SQL feature-source query joins warehouse facts to merchant dimensions. Python builds current-transaction and historical customer features:
+
+| Feature | Meaning |
+|---|---|
+| Amount | Transaction amount in INR |
+| Hour sine/cosine | Cyclical UTC time-of-day representation |
+| Weekend | Calendar indicator |
+| Transactions in last hour / 24h | Prior-event counts |
+| Prior customer transactions | Historical number of authorizations |
+| Prior mean amount | Average spending from prior events |
+| Amount vs. prior mean | Relative spending |
+| New merchant indicator | Whether merchant has been seen before |
+| Merchant category | One-hot encoded category |
+
+Only strictly earlier events contribute to history. Equal-timestamp events cannot see one another. IDs, transaction status and simulated fraud labels are excluded from model inputs. Labels must join one-to-one to validated facts or the demo fails.
+
+### 3. Model training and evaluation
+
+- Sort by UTC event time; allocate the earliest 60% of event timestamps to training, next 20% to validation and latest 20% to testing.
+- Fit a preprocessing pipeline (numeric standardization and categorical one-hot encoding) on training data only.
+- Compare class-weighted Logistic Regression and Random Forest on validation average precision.
+- Select the threshold that maximizes validation F1. Lock the model and threshold before evaluating the held-out interval.
+- Report precision, recall, F1, ROC AUC, average precision, and confusion-matrix counts. Compare average precision with the constant-score baseline (label prevalence).
+- Persist the selected model and threshold locally; export risk scores and analytics. Only load a trusted Joblib artifact from your own run.
+
+The risk scores are not calibrated fraud probabilities. No production decision, fraud prevention amount or model deployment is claimed.
+
+## Reproducible local results
+
+### Original pipeline (10,000 unique transactions)
+
+| Metric | Result |
+|---|---:|
+| Raw records | 10,011 |
+| Inserted | 10,000 |
+| Duplicates | 7 |
+| Rejected | 4 |
+
+### Fraud experiment (30,000 unique transactions, seed 42)
+
+| Metric | Result |
+|---|---:|
+| Raw records | 30,012 |
+| Valid transactions | 30,000 |
+| Duplicates / rejected | 10 / 2 |
+| Simulated fraud labels | 1,245 (4.15%) |
+| Train / validation / test | 18,000 / 6,000 / 6,000 |
+| Selected model | Logistic Regression |
+| Held-out average precision | 0.298 |
+| Constant-score reference average precision | 0.037 |
+| Held-out ROC AUC | 0.832 |
+| Held-out precision / recall | 22.2% / 45.0% |
+| Held-out F1 | 0.297 |
+| True positive / false positive | 99 / 347 |
+| False negative / true negative | 121 / 5,433 |
+| Automated tests | 8 passed |
+
+These are measured results for a **synthetic simulation** run using Python 3.12, NumPy 2.3.5, Pandas 2.2.3 and scikit-learn 1.8.0. Results may vary slightly across dependency versions. The modest precision/recall highlights the challenge of imbalanced classification.
+
+## Project layout
 
 ```text
 finflow/
 ├── finflow/
-│   ├── __init__.py
-│   ├── generate.py
-│   ├── pipeline.py
-│   └── report.py
-├── sql/
-│   ├── schema.sql
-│   ├── daily_metrics.sql
-│   ├── category_metrics.sql
-│   ├── top_customers.sql
-│   └── reconciliation.sql
-├── dags/
-│   └── finflow_daily.py
-├── tests/
-│   └── test_pipeline.py
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── compose.yaml
+│   ├── generate.py          # original transaction generator
+│   ├── pipeline.py          # original ETL pipeline
+│   ├── report.py            # original SQL reporting
+│   ├── fraud_data.py        # synthetic labeled experiment
+│   ├── fraud_features.py    # time-safe features
+│   ├── fraud_model.py       # preprocessing, model selection, evaluation
+│   ├── fraud_report.py      # model evaluation dashboard
+│   └── fraud_demo.py        # end-to-end runnable entry point
+├── sql/                     # warehouse schema and analytics queries
+├── tests/                   # original and fraud regression tests
+├── dags/                    # optional Airflow example
+├── demo_results/            # generated synthetic sample report + evidence
+├── .github/workflows/       # CI configuration
+├── compose.yaml             # optional PostgreSQL
 ├── requirements.txt
+├── requirements-ml.txt
 ├── requirements-postgres.txt
-├── .gitignore
 └── README.md
 ```
 
-## Getting Started
+Generated raw data, databases, model artifacts and output folders are excluded by .gitignore. The committed demo_results files contain exclusively synthetic results.
 
-### Prerequisites
+### Generated fraud outputs
 
-- Python 3.11 or later
-- Git
-- pip
+- `fraud_dashboard.html`: self-contained report with three charts and links to local result files.
+- `metrics.json`: dataset windows, validation model comparison, baseline and test metrics.
+- `test_predictions.csv`: scores and simulated labels on test data only.
+- `daily_fraud_metrics.csv`: daily held-out label counts and alerts.
+- `precision_recall.csv`: threshold-independent curve points.
+- `model_dataset.csv`: point-in-time feature dataset and labels.
+- `fraud_model.joblib`: trained preprocessing/classifier bundle and chosen threshold.
 
-### 1. Clone the repository
+## Design decisions and limitations
 
-```bash
-git clone https://github.com/anjali-gupta8/FinFlow-Data-Engineering.git
-cd FinFlow-Data-Engineering
-```
+This is a single-writer local learning project; the ETL uses in-memory processing. Historical features assume events are available in chronological order, and offline test history assumes earlier transaction fields are observed at scoring time. Results are not validated against real transactions. Synthetic outcomes are driven by the generator, so the demonstration cannot establish real-world fraud performance, fairness, probability calibration or ROI. Production work would require secure governed data, delayed-label handling, time-aware backfills, feature storage, calibration, cost-based threshold selection, drift monitoring, reliable deployment and human review.
 
-### 2. Create a virtual environment
-
-```bash
-python -m venv .venv
-```
-
-Windows PowerShell:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-macOS/Linux:
-
-```bash
-source .venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Generate synthetic transaction data
-
-```bash
-python -m finflow.generate --rows 10000
-```
-
-### 5. Execute the ETL pipeline
-
-```bash
-python -m finflow.pipeline
-```
-
-### 6. Generate analytics reports
-
-```bash
-python -m finflow.report
-```
-
-Open `output/dashboard.html` in a web browser to view the analytics dashboard.
-
-### 7. Run automated tests
-
-```bash
-python -m pytest -q
-```
-
-## Pipeline Execution Results
-
-The pipeline was evaluated using a reproducible synthetic transaction dataset.
-
-| Metric | Result |
-|---|---:|
-| Raw transaction records | 10,011 |
-| Valid transactions loaded | 10,000 |
-| Duplicate records detected | 7 |
-| Invalid records rejected | 4 |
-| Reconciliation difference | 0 |
-| Automated tests passed | 4/4 |
-
-Previously committed batches are skipped on subsequent executions, preventing duplicate data ingestion.
-
-## Data Quality and Reliability
-
-The pipeline implements multiple mechanisms to maintain data integrity:
-
-- Schema and field-level validation
-- Primary and foreign key constraints
-- File-level and record-level deduplication
-- Rejected-record quarantine
-- Atomic database transactions
-- Batch audit logging
-- Automated reconciliation checks
-
-The reconciliation rule ensures:
-
-```text
-Raw Records = Inserted Records + Duplicate Records + Rejected Records
-```
-
-## Design Decisions and Limitations
-
-- Monetary amounts are stored as integer paise to avoid floating-point precision errors.
-- The star schema separates transaction events from descriptive dimensions.
-- File and payload hashes support reliable, repeatable batch processing.
-- SQLite provides a lightweight local execution environment.
-- The current pipeline uses in-memory processing and a single-writer architecture.
-- PostgreSQL and Apache Airflow configurations are included as optional integrations and have not yet been integration-tested.
-
-## Future Enhancements
-
-- Apache Airflow integration and workflow monitoring
-- PostgreSQL integration testing
-- Google Cloud Storage and BigQuery integration
-- Large-scale processing using Apache Spark
-- Real-time data ingestion using Apache Kafka
-- Interactive business intelligence dashboards
-- Enhanced data quality monitoring and alerting
-
-## Dataset
-
-All transaction records are synthetically generated for demonstration and educational purposes. No real customer information, credit card numbers or confidential financial data is used.
+Optional PostgreSQL configuration (`compose.yaml`) and Airflow DAG (`dags/finflow_daily.py`) apply to the original ETL path. Both remain untested integrations; cloud warehouses and distributed computing are future extensions. There is no affiliation with American Express.
